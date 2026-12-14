@@ -72,12 +72,15 @@ describe("updatePost", () => {
     expect(result.data).toEqual({ success: true });
   });
 
-  it("returns validation error for invalid postId", async () => {
+  it("returns a server error for an invalid postId", async () => {
     const boundAction = updatePost.bind(null, "not-a-uuid");
 
-    // Bind args validation errors throw ActionBindArgsValidationError
-    await expect(boundAction({ title: "Test", content: "Test" }))
-      .rejects.toThrow();
+    // Invalid bind args go through handleServerError, so they become serverError,
+    // not validationErrors. The call does not reject.
+    const result = await boundAction({ title: "Test", content: "Test" });
+
+    expect(result.serverError).toBeDefined();
+    expect(result.validationErrors).toBeUndefined();
   });
 });
 ```

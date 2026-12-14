@@ -102,7 +102,7 @@ try {
 
 ### ActionBindArgsValidationError
 
-Thrown when bind args fail validation:
+Passed to `handleServerError` when bind args fail validation. The client receives the handler's return value as `result.serverError`, not as `result.validationErrors`, and the call does not reject:
 
 ```ts
 import { ActionBindArgsValidationError } from "next-safe-action";
