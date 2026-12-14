@@ -4,6 +4,13 @@
 
 Bind arguments let you pass extra validated arguments to an action using `.bind()`. This is useful for passing resource IDs, configuration, or other data that isn't part of the form input.
 
+## Bind Args Are Untrusted
+
+**Bind args are not a security boundary.** Next.js sends bound values to the browser in plain text and the browser sends them back with every call, even when a Server Component binds them. Next.js encrypts only the variables captured by an inline `"use server"` closure, not `.bind()` values. A user can replace a bound ID with any other valid ID.
+
+- `.bindArgsSchemas()` checks the shape of the value, not the right to use it. Always check ownership or permissions against the session.
+- Never bind a secret, or a value the user must not change (price, role, plan). Read it on the server inside the action.
+
 ## Defining Bind Args
 
 ```ts
@@ -23,7 +30,13 @@ export const updatePost = authActionClient
       content: z.string(),
     })
   )
-  .action(async ({ parsedInput, bindArgsParsedInputs: [postId], ctx }) => {
+  .useValidated(async ({ bindArgsParsedInputs: [postId], ctx, next }) => {
+    // postId comes from the client: check that this user can edit the post
+    const post = await db.post.findById(postId);
+    if (post?.authorId !== ctx.userId) throw new Error("Not your post");
+    return next();
+  })
+  .action(async ({ parsedInput, bindArgsParsedInputs: [postId] }) => {
     await db.post.update(postId, {
       title: parsedInput.title,
       content: parsedInput.content,
@@ -73,7 +86,10 @@ export const transferItem = authActionClient
     z.string().uuid(),  // toWarehouseId
   ])
   .inputSchema(z.object({ itemId: z.string().uuid(), quantity: z.number().int().positive() }))
-  .action(async ({ parsedInput, bindArgsParsedInputs: [fromId, toId] }) => {
+  .action(async ({ parsedInput, bindArgsParsedInputs: [fromId, toId], ctx }) => {
+    // Both IDs come from the client: check access to each one
+    await assertCanManageWarehouses(ctx.userId, [fromId, toId]);
+
     await db.transfer.create({
       fromWarehouseId: fromId,
       toWarehouseId: toId,

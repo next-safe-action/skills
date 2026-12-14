@@ -19,9 +19,9 @@ import { useStateAction } from "next-safe-action/stateful-hooks";
 
 import { z } from "zod";
 import { zfd } from "zod-form-data";
-import { actionClient } from "@/lib/safe-action";
+import { authActionClient } from "@/lib/safe-action";
 
-export const submitFeedback = actionClient
+export const submitFeedback = authActionClient
   .inputSchema(
     zfd.formData({
       rating: zfd.numeric(z.number().min(1).max(5)),
@@ -29,16 +29,15 @@ export const submitFeedback = actionClient
     })
   )
   .stateAction(async ({ parsedInput, ctx }, { prevResult }) => {
-    // prevResult is the previous SafeActionResult (structuredClone'd)
-    const previousRating = prevResult.data?.rating;
+    await db.feedback.create({ data: { ...parsedInput, userId: ctx.userId } });
 
-    await db.feedback.create({
-      data: { ...parsedInput, previousRating },
-    });
-
-    return { rating: parsedInput.rating, submittedAt: new Date().toISOString() };
+    // prevResult is the previous SafeActionResult (structuredClone'd), sent back by the client.
+    // Returning it to the same user is fine, saving it is not.
+    return { rating: parsedInput.rating, previousRating: prevResult.data?.rating };
   });
 ```
+
+**`prevResult` is untrusted client data.** The browser holds it and sends it back with every call, and Server Actions do not validate it, so its type is not a guarantee. Never save it, save a state computed from it, or use it for permissions, prices, rate limits, or completed steps. Load the current state from the database instead.
 
 ## Queued Dispatches
 

@@ -88,7 +88,11 @@ export const uploadPostImage = authActionClient
       caption: zfd.text(z.string().optional()),
     })
   )
-  .action(async ({ parsedInput, bindArgsParsedInputs: [postId] }) => {
+  .action(async ({ parsedInput, bindArgsParsedInputs: [postId], ctx }) => {
+    // postId comes from the client: check that this user can edit the post
+    const post = await db.post.findById(postId);
+    if (post?.authorId !== ctx.userId) throw new Error("Not your post");
+
     const buffer = Buffer.from(await parsedInput.image.arrayBuffer());
     const url = await uploadToStorage(buffer, parsedInput.image.name);
     await db.postImage.create({ postId, url, caption: parsedInput.caption });

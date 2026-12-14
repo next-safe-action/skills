@@ -56,7 +56,7 @@ export function ProfileForm({ user }: { user: User }) {
 
 ## Form with Bind Arguments
 
-Use `.bindArgsSchemas()` to pass arguments that aren't in the form:
+Use `.bindArgsSchemas()` to pass arguments that aren't in the form. Bound values go through the browser, so the client can change them: always check that the user can access the resource.
 
 ```ts
 // src/app/actions.ts
@@ -69,6 +69,10 @@ export const updatePost = authActionClient
   .bindArgsSchemas([z.string().uuid()]) // postId
   .inputSchema(z.object({ title: z.string(), content: z.string() }))
   .action(async ({ parsedInput, bindArgsParsedInputs: [postId], ctx }) => {
+    // postId comes from the client: check that this user can edit the post
+    const post = await db.post.findById(postId);
+    if (post?.authorId !== ctx.userId) throw new Error("Not your post");
+
     await db.post.update(postId, parsedInput);
     return { success: true };
   });
@@ -129,7 +133,7 @@ const handleSubmit = async () => {
 
 ## Form with useStateAction
 
-`useStateAction` provides a `formAction` dispatcher for `<form action={formAction}>`. The server code receives `prevResult` from the previous execution:
+`useStateAction` provides a `formAction` dispatcher for `<form action={formAction}>`. The server code can read `prevResult` from the previous execution as its second argument. The browser sends that value, so use it only for UI feedback: never save it, and never use it to decide permissions, count attempts, or check completed steps.
 
 `<form action={formAction}>` submits raw `FormData`, so the schema must parse `FormData`:
 
@@ -145,7 +149,7 @@ export const updateProfile = actionClient
   .inputSchema(
     zfd.formData({ name: zfd.text(z.string().min(1)), bio: zfd.text(z.string()) })
   )
-  .stateAction(async ({ parsedInput, ctx }, { prevResult }) => {
+  .stateAction(async ({ parsedInput, ctx }) => {
     const updated = await db.user.update(ctx.userId, parsedInput);
     return { name: updated.name, updatedAt: new Date().toISOString() };
   });

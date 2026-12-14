@@ -121,7 +121,7 @@ The function passed to `.action()` receives a single object:
 .action(async ({
   parsedInput,           // validated input (typed from inputSchema)
   clientInput,           // raw client input (unknown)
-  bindArgsParsedInputs,  // validated bind args tuple
+  bindArgsParsedInputs,  // validated bind args tuple (client-controlled: check access to bound IDs)
   bindArgsClientInputs,  // raw bind args
   ctx,                   // context from middleware chain
   metadata,              // metadata set via .metadata()
@@ -134,7 +134,9 @@ For `.stateAction()`, a second argument is added:
 
 ```ts
 .stateAction(async ({ parsedInput, ctx }, { prevResult }) => {
-  // prevResult is the previous SafeActionResult (structuredClone'd)
+  // prevResult is the previous SafeActionResult (structuredClone'd), sent back by the client
   return { count: (prevResult.data?.count ?? 0) + 1 };
 });
 ```
+
+**`prevResult` is untrusted client data.** The browser holds it and sends it back with every call, and Server Actions do not validate it. The example above is fine because it only returns the count to the same user. Never save `prevResult`, save a state computed from it, or use it for permissions, prices, rate limits, or completed steps. When the action writes, load the current state from the database and apply only the validated `parsedInput`.

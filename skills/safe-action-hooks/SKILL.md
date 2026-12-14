@@ -98,7 +98,7 @@ export function TodoItem({ todo }: { todo: Todo }) {
 
 ## useOptimisticStateAction — Quick Start
 
-For overlapping writes that must **accumulate** (reorder an item, then reorder it again before the first save lands). Dispatches are queued: each waits for the previous to settle, and the server receives the last confirmed state as `prevResult`.
+For overlapping writes that must **accumulate** (reorder an item, then reorder it again before the first save lands). Dispatches are queued: each waits for the previous to settle, so each write reads what the previous one saved.
 
 ```tsx
 "use client";
@@ -126,16 +126,17 @@ export function ReorderList({ items }: { items: Item[] }) {
 }
 ```
 
-The action must be a `.stateAction()`, and **must revalidate** the state the page renders:
+The action must be a `.stateAction()`, **must load the current state on the server** (never from `prevResult`, which the browser sends), and **must revalidate** the state the page renders:
 
 ```ts
 "use server";
 
-export const moveItem = actionClient
+export const moveItem = authActionClient
   .inputSchema(moveSchema)
-  .stateAction(async ({ parsedInput }, { prevResult }) => {
-    const next = reorder(prevResult.data!, parsedInput); // always the last confirmed state
-    await db.items.save(next);
+  .stateAction(async ({ parsedInput, ctx }) => {
+    const current = await db.items.findByUser(ctx.userId);
+    const next = reorder(current, parsedInput);
+    await db.items.save(ctx.userId, next);
     revalidatePath("/items");
     return next;
   });
@@ -193,8 +194,9 @@ export const submitFeedback = actionClient
       comment: zfd.text(z.string()),
     })
   )
-  .stateAction(async ({ parsedInput }, { prevResult }) => {
-    // prevResult contains the previous SafeActionResult
+  .stateAction(async ({ parsedInput }) => {
+    // A second argument, { prevResult }, holds the previous SafeActionResult.
+    // The client sends it: use it for UI feedback, never save it or trust it.
     await db.feedback.create({ data: parsedInput });
     return { rating: parsedInput.rating };
   });

@@ -1,6 +1,6 @@
 # useOptimisticStateAction
 
-Optimistic UI for **stateful** actions, with **queued** dispatches. Built on React's `useActionState`: each dispatch waits for the previous one to settle, and the server receives the last confirmed state as `prevResult`.
+Optimistic UI for **stateful** actions, with **queued** dispatches. Built on React's `useActionState`: each dispatch waits for the previous one to settle, so each write reads what the previous one saved. The server also receives the last confirmed state as `prevResult`, but the browser sends that value: **never build saved state from it**.
 
 ```ts
 import { useOptimisticStateAction } from "next-safe-action/hooks";
@@ -26,7 +26,7 @@ Confirmed state is the **more recent** of:
 - **What you render** goes by **arrival**. Any new `currentState` identity supersedes the committed result, so a revalidated Server Component payload beats a stale client-side fold even when the snapshot was taken before the newest write. That is why every action writing rendered state must revalidate it.
 - **The base the next queued dispatch sends as `prevResult`** goes by **write order**. A `currentState` that commits while an action is still running was rendered before that action wrote, so the action's own `data` wins when it settles. A `currentState` arriving with nothing in flight wins instead.
 
-The second rule matters when a payload lands mid-queue: it usually acknowledges the dispatch *before* the running one, and treating it as newer would drop the running dispatch's write and let the dispatch after it overwrite the change.
+The second rule matters only to an action that builds on `prevResult`, when a payload lands mid-queue: it usually acknowledges the dispatch *before* the running one, and treating it as newer would drop the running dispatch's write and let the dispatch after it overwrite the change.
 
 An action that returns the full next state owns the confirmed value; an action that returns nothing leaves `currentState` authoritative.
 
@@ -86,17 +86,17 @@ export function layoutReducer(groups: Group[], change: LayoutChange): Group[] {
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { actionClient } from "@/lib/safe-action";
+import { authActionClient } from "@/lib/safe-action";
 import { layoutReducer } from "@/features/layout/reducer";
 
-export const saveLayout = actionClient
+export const saveLayout = authActionClient
   .inputSchema(layoutChangeSchema)
-  .stateAction(async ({ parsedInput }, { prevResult }) => {
-    // prevResult.data is the last confirmed state: the hook substitutes it when a dispatch
-    // fails, so one rejected write can't leave the queue without a base. It is still typed
-    // as optional, so narrow it or assert it.
-    const next = layoutReducer(prevResult.data!, parsedInput);
-    await db.layout.save(next);
+  .stateAction(async ({ parsedInput, ctx }) => {
+    // Read from the database, not from prevResult: the browser sends prevResult, so a user
+    // could replace it and save any layout. The client controls only one validated change.
+    const current = await db.layout.findByUser(ctx.userId);
+    const next = layoutReducer(current, parsedInput);
+    await db.layout.save(ctx.userId, next);
 
     // Required whenever the page renders revalidated server data — even though this action
     // already returns the next state. See "Always revalidate".
@@ -200,16 +200,14 @@ A `currentState` that commits **while the queue still has work** is the exceptio
 
 Those payloads stop folding at that point. The pending ones keep folding, so the change the user is still waiting on stays visible. Nothing is required from you here, but it explains why an external revision arriving mid-queue does not double-count the writes it already carries.
 
-### The queue assumes you are the only writer
+### The queue orders only your own dispatches
 
-Every dispatch sends the client's confirmed state as `prevResult`, and the action writes the next state from it. That is last-write-wins by construction, and it is correct while the user is the only person changing this data.
+The queue belongs to one hook instance. Another tab, another user, or a background job can still write the same data while your dispatches run. An action that loads the current state on the server builds on those external changes instead of overwriting them, and its returned state carries them back to the page. Two things are still the action's job:
 
-It is not correct with a second writer (another tab, another user, a background job). When an external change lands while one of your dispatches is in flight:
+- **Make the read and the write atomic.** Two tabs can read the same state at the same moment, and then the later save overwrites the earlier one. Use a transaction that locks the row, or a version column that rejects an outdated write.
+- **Handle a change that no longer applies.** The moved item can be gone. Return the state unchanged, or report it with `returnServerError()`.
 
-- The page **shows** it, because a new `currentState` always supersedes the committed result.
-- The next queued dispatch does **not** build on it. It builds on what the running action returned, which is what the server held after that write, and the external change was already overwritten there.
-
-The client does not invent that conflict; it reports one the server already resolved in favour of the later write. If losing that change is unacceptable, resolve it on the server: write a delta instead of the whole state, or guard the write with a version column, an `updatedAt` check, or a transaction. No client-side base can fix it, because the client cannot know what reached the server first. If data changes independently of the user often enough to matter, this hook is the wrong tool.
+An action that builds on `prevResult` gets none of this: it starts from the copy the browser holds and silently overwrites every external change that landed after it. If data changes independently of the user often enough to matter, this hook is the wrong tool.
 
 ### `currentState` is compared by identity
 
@@ -240,6 +238,7 @@ When the action returns data, that data must be assignable to `State` (`[Data] e
 
 `prevResult` always carries a `data` branch: the hook substitutes the last confirmed `State` when a dispatch fails, so one rejected write cannot leave the rest of the queue without a base. Details that matter when writing the action:
 
+- It is **untrusted client data**. The browser sends it, and Server Actions do not validate it. Never save it, save a state computed from it, or use it for permissions. Load the current state from the database, as in [Shape 1](#shape-1-reduced-state).
 - It is the **last confirmed state**, not necessarily the literal result object of the immediately preceding dispatch.
 - Validation errors and server errors do not erase it.
 - The type is still `SafeActionResult`, so `data` is optional: narrow it or use `prevResult.data!`.
@@ -347,18 +346,37 @@ useOptimisticStateAction(saveLayout, { currentState: visibleGroups, updateFn: la
 ```
 
 ```ts
+// BAD: saving a state computed from prevResult. The browser sends it, so a user can
+// write any list, and a write from another tab is silently overwritten
+.stateAction(async ({ parsedInput, ctx }, { prevResult }) => {
+  const next = reorder(prevResult.data!, parsedInput);
+  await db.items.save(ctx.userId, next);
+  revalidatePath("/items");
+  return next;
+});
+
+// GOOD: load the current state on the server, apply only the validated change
+.stateAction(async ({ parsedInput, ctx }) => {
+  const next = reorder(await db.items.findByUser(ctx.userId), parsedInput);
+  await db.items.save(ctx.userId, next);
+  revalidatePath("/items");
+  return next;
+});
+```
+
+```ts
 // BAD: an action that writes rendered server data but never revalidates —
 // a later stale payload wins and silently undoes this write
-.stateAction(async ({ parsedInput }, { prevResult }) => {
-  const next = reorder(prevResult.data!, parsedInput);
-  await db.save(next);
+.stateAction(async ({ parsedInput, ctx }) => {
+  const next = reorder(await db.items.findByUser(ctx.userId), parsedInput);
+  await db.items.save(ctx.userId, next);
   return next;
 });
 
 // GOOD: revalidate too, so arrival order matches write order
-.stateAction(async ({ parsedInput }, { prevResult }) => {
-  const next = reorder(prevResult.data!, parsedInput);
-  await db.save(next);
+.stateAction(async ({ parsedInput, ctx }) => {
+  const next = reorder(await db.items.findByUser(ctx.userId), parsedInput);
+  await db.items.save(ctx.userId, next);
   revalidatePath("/items");
   return next;
 });
