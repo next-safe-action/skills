@@ -4,7 +4,7 @@
 
 ## createMiddleware()
 
-`createMiddleware()` creates type-safe, reusable middleware that can be shared across multiple clients. It uses a curried `.define()` pattern for generic type inference.
+`createMiddleware()` creates type safe, reusable middleware that can be shared across multiple clients. It uses a curried `.define()` pattern for generic type inference.
 
 ```ts
 import { createMiddleware } from "next-safe-action";
@@ -55,7 +55,7 @@ const authClient = createSafeActionClient({
     const session = await getSession();
     return next({ ctx: { userId: session!.user.id } });
   })
-  .use(auditMiddleware); // Type-safe!
+  .use(auditMiddleware); // Type safe!
 
 // Error — baseClient doesn't have userId in ctx
 const baseClient = createSafeActionClient();
@@ -130,7 +130,7 @@ export const actionClient = createSafeActionClient()
 
 ## createValidatedMiddleware()
 
-`createValidatedMiddleware()` creates type-safe, reusable middleware that runs **after** input validation. It follows the same curried `.define()` pattern as `createMiddleware()`.
+`createValidatedMiddleware()` creates type safe, reusable middleware that runs **after** input validation. It follows the same curried `.define()` pattern as `createMiddleware()`.
 
 ```ts
 import { createValidatedMiddleware } from "next-safe-action";

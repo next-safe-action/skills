@@ -115,7 +115,7 @@ This adapter provides only `mutationOptions()`. There is **no** `queryOptions()`
 - `POST` requests bypass browser cache, `ETag`, and conditional requests
 - No stable resource identity for TanStack Query deduplication
 
-For data fetching: use Server Components (server-side), Route Handlers + `useQuery` (client-side), or tRPC (full-stack type-safe).
+For data fetching: use Server Components (server-side), Route Handlers + `useQuery` (client-side), or tRPC (full-stack type safe).
 
 ## Entry Points
 
@@ -127,7 +127,7 @@ For data fetching: use Server Components (server-side), Route Handlers + `useQue
 
 **Only works with stateless `.action()` functions.** `mutationOptions()` accepts a `SingleInputActionFn`, so a `.stateAction()` cannot be wrapped. For stateful actions use `useStateAction` / `useOptimisticStateAction` from `next-safe-action/hooks`.
 
-**Only works with non-throwing actions.** Do NOT use `throwValidationErrors: true` or `throwServerError: true` with actions passed to `mutationOptions()`. The adapter inspects the result envelope for errors. If errors are thrown instead of returned, the adapter cannot extract structured error data, and you lose type-safe error handling. TypeScript enforces this via `NonThrowingActionConstraint`.
+**Only works with non-throwing actions.** Do NOT use `throwValidationErrors: true` or `throwServerError: true` with actions passed to `mutationOptions()`. The adapter inspects the result envelope for errors. If errors are thrown instead of returned, the adapter cannot extract structured error data, and you lose type safe error handling. TypeScript enforces this via `NonThrowingActionConstraint`.
 
 ## Supporting Docs
 

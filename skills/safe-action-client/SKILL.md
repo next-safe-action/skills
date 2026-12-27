@@ -91,7 +91,7 @@ export const myAction = actionClient
   .action(async ({ parsedInput }) => {
     const exists = await db.user.findByEmail(parsedInput.email);
     if (exists) {
-      return { error: "Email taken" }; // Not type-safe, not standardized
+      return { error: "Email taken" }; // Not type safe, not standardized
     }
   });
 
